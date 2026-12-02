@@ -155,6 +155,7 @@ public:
     size_t cursor() const { return cursor_; }
     int64_t session() const { return session_; }
     const std::vector<Candidate> &candidates() const { return candidates_; }
+    bool rangeChosen() const { return rangeChosen_; }
     size_t selected() const { return selected_; }
     bool awaiting() const { return awaiting_; }
     bool asciiInput() const { return ascii_; }
@@ -213,6 +214,8 @@ private:
     std::u32string kana_;
     std::string tail_;
     size_t cursor_ = 0;  // Converting では変換範囲の終わり
+    /// Shift+← / → で変換範囲を変えたか。真なら範囲全体を使う候補だけを出す。
+    bool rangeChosen_ = false;
     /// kana_ の各文字を打ったときのキー（kana_ と同じ長さ）。1回の規則で複数の文字が出たときは、
     /// 先頭の文字にまとめて持つ。F9 / F10 で、打ったとおりの英数字を表示するのに使う。
     std::vector<std::string> raw_;
@@ -225,6 +228,7 @@ private:
     int64_t seq_ = 0;
     bool awaiting_ = false;  // seq_ の full の result を待っている
     std::vector<Candidate> candidates_;
+    std::vector<size_t> candidateIndex_;  // candidates_ の各候補の、result での番号（commit の index）
     std::optional<int64_t> candidatesSeq_;  // 代用の候補なら空
     bool candidatesDisconnected_ = false;   // つながっていないときに出した代用の候補
     size_t selected_ = 0;

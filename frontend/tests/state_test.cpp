@@ -235,12 +235,74 @@ TEST_F(StateTest, PartialCommitConvertsRestWithContext) {
 TEST_F(StateTest, PartialCommitAfterShrinkUsesRestOfReading) {
     type("kikaiwo");
     press(T::Space);
-    for (int i = 0; i < 2; ++i) press(T::ShiftLeft);  // 範囲は「きかい」
+    press(T::ShiftLeft);  // 範囲は「きかい」
     reply(lastSeq(), {{"機械", 3}});
     press(T::Enter);
     // 範囲を使い切ったら、残り全体を範囲にする（cursor が 0 にならない）。
     EXPECT_EQ(*host.last("convert").get("reading")->asString(), "を");
     EXPECT_EQ(host.last("convert").get("cursor")->asInt(), 1);
+}
+
+TEST_F(StateTest, ChosenRangeShowsOnlyCandidatesUsingWholeRange) {
+    // 範囲を変えずに変換したときは、読みの一部だけを使う候補も出す。
+    type("nishoume");
+    press(T::Space);
+    reply(lastSeq(), {{"2勝目", 5}, {"西", 2}});
+    EXPECT_EQ(state.candidates().size(), 2u);
+    // Shift+← で範囲を「にしょう」にしたら、4文字すべてを使う候補だけを出す（範囲より短い「にし」の候補は出さない）。
+    press(T::ShiftLeft);
+    EXPECT_EQ(host.last("convert").get("cursor")->asInt(), 4);
+    reply(lastSeq(), {{"にしょう", 4}, {"2勝", 4}, {"にし", 2}, {"西", 2}, {"二章", 4}});
+    std::vector<std::string> texts;
+    for (const auto &c : state.candidates()) texts.push_back(c.text);
+    EXPECT_EQ(texts, (std::vector<std::string>{"にしょう", "2勝", "二章"}));
+    // 確定したときの commit の index は、result での番号にする。
+    press(T::Space);
+    press(T::Space);
+    press(T::Enter);
+    EXPECT_EQ(host.commits, std::vector<std::string>{"二章"});
+    EXPECT_EQ(host.last("commit").get("index")->asInt(), 4);
+    // 範囲を使い切ったら、残りは範囲を変えていないときと同じ扱いに戻る。
+    EXPECT_FALSE(state.rangeChosen());
+    reply(lastSeq(), {{"目", 1}});
+    EXPECT_EQ(state.candidates().size(), 1u);
+}
+
+TEST_F(StateTest, ChosenRangeWithoutWholeRangeCandidateFallsBackToRange) {
+    type("nishoume");
+    press(T::Space);
+    press(T::ShiftLeft);
+    reply(lastSeq(), {{"西", 2}, {"にし", 2}});
+    // 範囲全体を使う候補がなければ、範囲のかなで代用の候補を出す。
+    std::vector<std::string> texts;
+    for (const auto &c : state.candidates()) {
+        texts.push_back(c.text);
+        EXPECT_EQ(c.consumed, 4u);
+    }
+    EXPECT_EQ(texts, (std::vector<std::string>{"にしょう", "ニショウ", "ﾆｼｮｳ"}));
+    EXPECT_EQ(preedit(), "にしょうめ");
+}
+
+TEST_F(StateTest, FallbackAfterShrinkUsesRange) {
+    host.isConnected = false;
+    type("kikaiwo");
+    press(T::Space);
+    press(T::ShiftLeft);
+    EXPECT_EQ(state.candidates().front().text, "きかい");
+    press(T::Enter);
+    EXPECT_EQ(host.commits, std::vector<std::string>{"きかい"});
+    EXPECT_EQ(state.mode(), Mode::Converting);
+    EXPECT_EQ(state.candidates().front().text, "を");
+}
+
+TEST_F(StateTest, CommitIndexSkipsUnusableCandidates) {
+    // 確定できないので除いた候補があっても、commit の index は result での番号にする。
+    type("kikai");
+    press(T::Space);
+    reply(lastSeq(), {{"x", 0}, {"機械", 3}});
+    ASSERT_EQ(state.candidates().size(), 1u);
+    press(T::Enter);
+    EXPECT_EQ(host.last("commit").get("index")->asInt(), 1);
 }
 
 TEST_F(StateTest, PartialCommitAppendsToContextWithoutRereading) {

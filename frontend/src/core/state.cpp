@@ -274,12 +274,14 @@ bool PazkeyState::keyConverting(const Key &key) {
     case T::ShiftLeft:
         if (cursor_ > 1) {
             --cursor_;
+            rangeChosen_ = true;
             requestFull();
         }
         break;
     case T::ShiftRight:
         if (cursor_ < kana_.size()) {
             ++cursor_;
+            rangeChosen_ = true;
             requestFull();
         }
         break;
@@ -395,6 +397,7 @@ void PazkeyState::cancelConverting() {
     awaiting_ = false;
     host_.cancelFullTimer();
     cursor_ = kana_.size();
+    rangeChosen_ = false;
 }
 
 std::u32string PazkeyState::composingText() const {
@@ -418,6 +421,7 @@ void PazkeyState::startConverting() {
     form_ = Form::Kana;
     mode_ = Mode::Converting;
     cursor_ = kana_.size();  // 変換範囲は読み全体から始める
+    rangeChosen_ = false;
     requestFull();
 }
 
@@ -448,9 +452,11 @@ void PazkeyState::showFallback(const char *reason) {
     awaiting_ = false;
     host_.cancelFullTimer();
     candidates_.clear();
-    for (auto &text : {u8(kana_), u8(toKatakana(kana_)), u8(toHalfKatakana(kana_))}) {
+    // 変換範囲のかなから作る。範囲を変えていなければ読み全体である。
+    const std::u32string range = kana_.substr(0, std::min(cursor_, kana_.size()));
+    for (auto &text : {u8(range), u8(toKatakana(range)), u8(toHalfKatakana(range))}) {
         bool dup = std::any_of(candidates_.begin(), candidates_.end(), [&](const auto &c) { return c.text == text; });
-        if (!dup) candidates_.push_back({text, kana_.size()});
+        if (!dup) candidates_.push_back({text, range.size()});
     }
     candidatesSeq_.reset();
     candidatesDisconnected_ = !host_.connected();
@@ -493,9 +499,15 @@ void PazkeyState::onResult(const Incoming &msg) {
     awaiting_ = false;
     host_.cancelFullTimer();
     candidates_.clear();
-    for (const auto &c : msg.candidates) {
+    candidateIndex_.clear();
+    for (size_t i = 0; i < msg.candidates.size(); ++i) {
+        const auto &c = msg.candidates[i];
         // 読みを1文字も使わない候補や、読みより長く使う候補は確定できないので使わない。
-        if (c.consumed >= 1 && c.consumed <= kana_.size()) candidates_.push_back(c);
+        if (c.consumed < 1 || c.consumed > kana_.size()) continue;
+        // Shift+← / → で範囲を変えた後は、範囲全体を使う候補だけを出す。短い候補は範囲を縮めれば出せる。
+        if (rangeChosen_ && c.consumed != cursor_) continue;
+        candidates_.push_back(c);
+        candidateIndex_.push_back(i);
     }
     if (candidates_.empty()) {
         showFallback("no_usable");
@@ -551,7 +563,10 @@ void PazkeyState::commitCandidate(size_t index) {
         return;
     }
     // 残りを変換する。変換範囲が残っていなければ、残り全体を範囲にする。
-    if (cursor_ == 0) cursor_ = kana_.size();
+    if (cursor_ == 0) {
+        cursor_ = kana_.size();
+        rangeChosen_ = false;
+    }
     requestFull();
 }
 
@@ -654,6 +669,7 @@ void PazkeyState::goEmpty() {
     raw_.clear();
     tail_.clear();
     cursor_ = 0;
+    rangeChosen_ = false;
     form_ = Form::Kana;
     ascii_ = false;
     awaiting_ = false;
@@ -677,8 +693,10 @@ void PazkeyState::close() {
 
 void PazkeyState::sendCommit(size_t index) {
     if (!candidatesSeq_ || host_.isPassword() || !host_.connected()) return;  // 代用の候補とパスワード欄では学習しない
-    debug([&] { return std::format("send commit seq={} index={}", *candidatesSeq_, index); });
-    sendLine(commitMessage(session_, *candidatesSeq_, static_cast<int64_t>(index)));
+    if (index >= candidateIndex_.size()) return;
+    const size_t resultIndex = candidateIndex_[index];  // 除いた候補があっても、result での番号を送る
+    debug([&] { return std::format("send commit seq={} index={}", *candidatesSeq_, resultIndex); });
+    sendLine(commitMessage(session_, *candidatesSeq_, static_cast<int64_t>(resultIndex)));
 }
 
 void PazkeyState::sendLine(const std::string &line) {

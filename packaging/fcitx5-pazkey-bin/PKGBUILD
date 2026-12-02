@@ -4,7 +4,7 @@
 # PKGBUILD と同じにする。
 
 pkgname=fcitx5-pazkey-bin
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 # Release に置いた tar のビルド番号。ソースを変えずに作り直したとき（fcitx5 の ABI が変わったときなど）に上げる。
 _build=1

@@ -2,7 +2,7 @@
 # 入れる場所とビルドの設定は docs/server.md「ビルド」「入れる場所」に従う。
 
 pkgname=fcitx5-pazkey
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='Japanese input method for fcitx5 using azooKey'
 arch=('x86_64')
