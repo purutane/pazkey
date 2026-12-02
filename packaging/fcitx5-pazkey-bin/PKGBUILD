@@ -22,7 +22,7 @@ conflicts=('fcitx5-pazkey')
 install=pazkey.install
 options=('!strip' '!debug')
 source_x86_64=("https://github.com/purutane/pazkey/releases/download/v$pkgver/pazkey-$pkgver-$_build-$CARCH.tar.zst")
-sha256sums_x86_64=('124bcae030c92fd27fdcbd2de0eabcea1a76376239b7f5de542a1f1094684bae')
+sha256sums_x86_64=('4f10aa815cdb0164f341ffc2437c62832c7de6753acfe6a6a5c81e4618cee9ef')
 
 package() {
     cp -a --no-preserve=ownership "$srcdir/usr" "$pkgdir/"
